@@ -32,6 +32,7 @@
 #include "../../crypto/bc_srp_group.h"
 #include "../../crypto/ppc/bc_ppc_blob.h"
 #include "bc_ppc_kat.h"
+#include "bc_lvo.h"
 
 /* From the WarpOS 4/5 developer includes (powerpc/powerpc.h). */
 struct PPCArgs {
@@ -55,11 +56,11 @@ struct PPCArgs {
 
 static struct Library *PowerPCBase;
 
-/* Library calls as vbcc inline stubs: base in a6, args in registers, one jsr. */
-static LONG ppc_RunPPC(__reg("a6") struct Library *b, __reg("a0") struct PPCArgs *a) = "\tjsr\t-30(a6)";
-static ULONG ppc_GetCPU(__reg("a6") struct Library *b) = "\tjsr\t-42(a6)";
-static APTR ppc_AllocVec32(__reg("a6") struct Library *b, __reg("d0") ULONG size, __reg("d1") ULONG req) = "\tjsr\t-54(a6)";
-static void ppc_FreeVec32(__reg("a6") struct Library *b, __reg("a1") APTR mem) = "\tjsr\t-60(a6)";
+/* Library calls: base in a6, args in registers, one jsr (bc_lvo.h). */
+BC_LVO1(30, LONG, ppc_RunPPC, struct Library *, struct PPCArgs *, a0);
+BC_LVO0(42, ULONG, ppc_GetCPU, struct Library *);
+BC_LVO2(54, APTR, ppc_AllocVec32, struct Library *, ULONG, d0, ULONG, d1);
+BC_LVO1NR(60, ppc_FreeVec32, struct Library *, APTR, a1);
 
 /* Shared with bc_ppc_main.c (see there for the ops). */
 struct bc_ppc_job {

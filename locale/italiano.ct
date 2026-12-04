@@ -587,3 +587,7 @@ MSG_AHI_UNIT
 Unità AHI
 ; AHI unit
 ;
+MSG_SET_ZZ9000
+ZZ9000AX diretto
+; ZZ9000AX, direct
+;

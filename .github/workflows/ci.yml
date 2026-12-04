@@ -25,3 +25,43 @@ jobs:
           cmake --build ../airplay2-sender-cpp/build --parallel 4 --target airplay_crypto ed25519 mbedcrypto
       - name: the C++ sender's test suite against the C port
         run: make oracle && make clean && make SANITIZE=1 oracle
+  # the Amiga programs, cross-compiled with GCC 16; the image has the
+  # compiler, vasm, the NDK 3.2 with the Roadshow includes and AHI
+  amiga:
+    runs-on: ubuntu-latest
+    container: amigadev/crosstools:m68k-amigaos@sha256:5c9cb2bfc382fbe7826167649c92a28984fdc3f7277cda51ef38b22929d1ca97
+    steps:
+      - uses: actions/checkout@v4
+      - name: GCC 16 or newer
+        run: |
+          m68k-amigaos-gcc --version | head -1
+          test "$(m68k-amigaos-gcc -dumpversion | cut -d. -f1)" -ge 16
+      - name: build
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          make amiga-68k
+      - name: Amiga hunk files
+        run: |
+          for f in BoingCast BoingCastBench boingcast.audio test_basics test_crypto test_hash test_srp \
+                   test_codec test_ed25519 test_mirror test_title; do
+            test "$(od -An -N4 -tx1 build/amiga/$f | tr -d ' ')" = 000003f3 || { echo "$f is not a hunk file"; exit 1; }
+          done
+          ls -l build/amiga
+      - name: boingcast.audio starts with moveq #-1,d0 (run from the Shell, it returns)
+        run: |
+          python3 - <<'PY'
+          d = open("build/amiga/boingcast.audio", "rb").read()
+          first, last = int.from_bytes(d[12:16], "big"), int.from_bytes(d[16:20], "big")
+          off = 20 + 4 * (last - first + 1)
+          assert d[off:off + 4] == b"\x00\x00\x03\xe9", "the first hunk is not code"
+          assert d[off + 8:off + 10] == b"\x70\xff", "the first instruction is not moveq #-1,d0"
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boingcast-amiga-gcc
+          path: |
+            build/amiga/BoingCast
+            build/amiga/BoingCastBench
+            build/amiga/boingcast.audio
+            build/amiga/BOINGCAST
+          retention-days: 14

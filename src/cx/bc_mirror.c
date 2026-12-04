@@ -4,7 +4,7 @@
  *
  * boingcast.audio writes every mixed frame into a second ring when one is
  * published (bc_audio_port.mirror): BoingCast's AHI driver is the gateway,
- * and this file plays the copy on one of two outputs:
+ * and this file plays the copy on one of three outputs:
  *
  *   - an ahi.device unit the user set to a card (Paula, Prelude, Toccata,
  *     AmiGUS through its AHI driver ...): two linked CMD_WRITE requests of
@@ -14,7 +14,10 @@
  *     FIFO fill is known to the frame, so the delay is too, and nothing of
  *     AHI's own buffering comes in between. The library calls and the
  *     interrupt feeding follow ProTracker 4.1 (src/sys/amigus41.asm);
- *     the PCM register layout is the one the AmiGUS AHI driver uses.
+ *     the PCM register layout is the one the AmiGUS AHI driver uses;
+ *   - a ZZ9000AX directly, through zz9k.library: a ring in the card's
+ *     memory that the card converts to its 48 kHz output, fed by a helper
+ *     process on the card's own output clock (see the ZZ9000AX part).
  *
  * The delay: in step, the local sound waits as long as the receiver
  * buffers (the sender's 1.5 s); at once, as little as the output needs.
@@ -27,8 +30,11 @@
  * file is just the metal. */
 #include <exec/types.h>
 #include <exec/memory.h>
+#include <exec/execbase.h>
 #include <utility/hooks.h>
 #include <devices/ahi.h>
+#include <devices/timer.h>
+#include <libraries/configvars.h>
 #include <dos/dos.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
@@ -37,6 +43,7 @@
 #include "bc_mirror.h"
 #include "bc_offload.h"
 #include "../audio/bc_mirror_core.h"
+#include "../host/amiga/bc_lvo.h"
 
 #define RATE        44100UL
 #define CHUNK       2205UL          /* AHI: frames per request, 50 ms */
@@ -74,35 +81,73 @@ struct AmiGUSCard {                 /* the start of amigus.library's struct AmiG
     APTR pcm_base, wavetable_base, codec_base;
 };
 
-/* amigus.library calls as vbcc inline stubs: straight jsr through the LVO
- * table, no proto headers needed */
-static APTR ag_FindCard(__reg("a6") struct Library *b, __reg("a0") APTR prev) = "\tjsr\t-30(a6)";
-static ULONG ag_ReserveCard(__reg("a6") struct Library *b, __reg("a0") APTR card, __reg("d0") LONG which,
-                            __reg("d1") APTR owner) = "\tjsr\t-36(a6)";
-static void ag_FreeCard(__reg("a6") struct Library *b, __reg("a0") APTR card, __reg("d0") LONG which,
-                        __reg("d1") APTR owner) = "\tjsr\t-42(a6)";
-static ULONG ag_InstallInterrupt(__reg("a6") struct Library *b, __reg("a0") APTR card, __reg("d0") LONG which,
-                                 __reg("d1") APTR owner, __reg("d2") APTR handler,
-                                 __reg("d3") APTR data) = "\tjsr\t-48(a6)";
-static void ag_RemoveInterrupt(__reg("a6") struct Library *b, __reg("a0") APTR card, __reg("d0") LONG which,
-                               __reg("d1") APTR owner) = "\tjsr\t-54(a6)";
+/* amigus.library calls: straight jsr through the LVO table, no proto
+ * headers needed (bc_lvo.h) */
+BC_LVO1(30, APTR, ag_FindCard, struct Library *, APTR, a0);
+BC_LVO3(36, ULONG, ag_ReserveCard, struct Library *, APTR, a0, LONG, d0, APTR, d1);
+BC_LVO3NR(42, ag_FreeCard, struct Library *, APTR, a0, LONG, d0, APTR, d1);
+BC_LVO5(48, ULONG, ag_InstallInterrupt, struct Library *, APTR, a0, LONG, d0, APTR, d1, APTR, d2, APTR, d3);
+BC_LVO3NR(54, ag_RemoveInterrupt, struct Library *, APTR, a0, LONG, d0, APTR, d1);
 
 /* ahi.device as a library (its device base is the library base) */
-static struct AHIAudioCtrl *ll_AllocAudio(__reg("a6") struct Library *b, __reg("a1") struct TagItem *t) = "\tjsr\t-42(a6)";
-static void ll_FreeAudio(__reg("a6") struct Library *b, __reg("a2") struct AHIAudioCtrl *c) = "\tjsr\t-48(a6)";
-static ULONG ll_ControlAudio(__reg("a6") struct Library *b, __reg("a2") struct AHIAudioCtrl *c,
-                             __reg("a1") struct TagItem *t) = "\tjsr\t-60(a6)";
-static void ll_SetVol(__reg("a6") struct Library *b, __reg("d0") ULONG ch, __reg("d1") LONG vol, __reg("d2") LONG pan,
-                      __reg("a2") struct AHIAudioCtrl *c, __reg("d3") ULONG fl) = "\tjsr\t-66(a6)";
-static void ll_SetFreq(__reg("a6") struct Library *b, __reg("d0") ULONG ch, __reg("d1") ULONG f,
-                       __reg("a2") struct AHIAudioCtrl *c, __reg("d2") ULONG fl) = "\tjsr\t-72(a6)";
-static void ll_SetSound(__reg("a6") struct Library *b, __reg("d0") ULONG ch, __reg("d1") ULONG snd, __reg("d2") ULONG off,
-                        __reg("d3") LONG len, __reg("a2") struct AHIAudioCtrl *c, __reg("d4") ULONG fl) = "\tjsr\t-78(a6)";
-static ULONG ll_LoadSound(__reg("a6") struct Library *b, __reg("d0") ULONG snd, __reg("d1") ULONG type,
-                          __reg("a0") APTR info, __reg("a2") struct AHIAudioCtrl *c) = "\tjsr\t-90(a6)";
+BC_LVO1(42, struct AHIAudioCtrl *, ll_AllocAudio, struct Library *, struct TagItem *, a1);
+BC_LVO1NR(48, ll_FreeAudio, struct Library *, struct AHIAudioCtrl *, a2);
+BC_LVO2(60, ULONG, ll_ControlAudio, struct Library *, struct AHIAudioCtrl *, a2, struct TagItem *, a1);
+BC_LVO5NR(66, ll_SetVol, struct Library *, ULONG, d0, LONG, d1, LONG, d2, struct AHIAudioCtrl *, a2, ULONG, d3);
+BC_LVO4NR(72, ll_SetFreq, struct Library *, ULONG, d0, ULONG, d1, struct AHIAudioCtrl *, a2, ULONG, d2);
+BC_LVO6NR(78, ll_SetSound, struct Library *, ULONG, d0, ULONG, d1, ULONG, d2, LONG, d3, struct AHIAudioCtrl *, a2,
+          ULONG, d4);
+BC_LVO4(90, ULONG, ll_LoadSound, struct Library *, ULONG, d0, ULONG, d1, APTR, a0, struct AHIAudioCtrl *, a2);
+
+/* ZZ9000AX: the audio fabric's direct-ring lease (ZZ9000 SDK, MIT:
+ * include/zz9k/abi.h and audio.h; the firmware's docs/audio-fabric.md) */
+#define ZX_MNT           0x6d6eL    /* the ZZ9000's expansion ids: MNT Research, */
+#define ZX_Z3            4L         /* the Zorro III board */
+#define ZX_Z2            3L         /* and the Zorro II one */
+#define ZX_CAP_FABRIC    (1UL << 27)    /* ZZ9K_CAP_AUDIO_FABRIC */
+#define ZX_SVC_AUDIO     0x0500UL
+#define ZX_SVC_RATE      (1UL << 23)    /* ZZ9K_SERVICE_FLAG_AUDIO_FABRIC_RATE */
+#define ZX_OP_ACQUIRE    0x0513
+#define ZX_OP_RELEASE    0x0514
+#define ZX_ST_BUSY       2L
+#define ZX_ST_BAD        4L         /* ZZ9K_STATUS_BAD_REQUEST */
+#define ZX_ST_TIMEOUT    7L
+#define ZX_FL_RATE       1UL        /* acquire: a source rate is given */
+#define ZX_FL_BE         2UL        /* and the samples are big-endian */
+#define ZX_CT_LE         2UL        /* grant: source rate, stereo S16LE */
+#define ZX_CT_BE         4UL        /* the same, S16BE */
+#define ZX_GEOMETRY      3840UL     /* grant: bytes of a 20 ms card period */
+#define ZX_CTL_SIZE      128UL      /* control block: producer line, card line */
+#define ZX_ID_STREAM     3UL        /* meter identity: an SDK stream */
+#define ZX_GAIN          128UL      /* unity */
+#define ZX_TICKS         250UL      /* mailbox timeout (ZZ9K_DEFAULT_TIMEOUT_TICKS) */
+#define ZX_FRAMES        (RATE / 50)        /* one 20 ms period at 44.1 kHz */
+#define ZX_QUEUE         (11 * ZX_FRAMES)   /* kept between the core and the card's DAC */
+#define ZX_WAKE_US       10000UL
+
+typedef struct {                    /* ZZ9KMailboxEntry, the request and the reply */
+    ULONG id;
+    UWORD op, status, flags, len;
+    ULONG cookie;
+    ULONG p[12];                    /* the payload: big-endian words, as the 68k has them */
+} zx_entry;
+typedef struct {                    /* ZZ9KCaps */
+    ULONG magic;
+    UWORD major, minor;
+    ULONG caps, rest[12];
+} zx_caps;
+typedef struct {                    /* ZZ9KServiceInfo */
+    ULONG id, version, caps, flags, op_base, op_count, max_inline;
+    char name[22];
+} zx_service;
+
+BC_LVO1(30, LONG, zx_QueryCaps, struct Library *, zx_caps *, a0);
+BC_LVO2(36, LONG, zx_QueryService, struct Library *, ULONG, d0, zx_service *, a0);
+BC_LVO3(48, LONG, zx_Call, struct Library *, zx_entry *, a0, zx_entry *, a1, ULONG, d0);
+BC_LVO3(72, struct ConfigDev *, zx_FindConfigDev, struct Library *, struct ConfigDev *, a0, LONG, d0, LONG, d1);
 
 struct bc_mirror {
-    int kind;                       /* BC_MIRROR_AMIGUS, or an AHI unit (0-3) */
+    int kind;                       /* BC_MIRROR_AMIGUS, BC_MIRROR_ZZ9000, BC_MIRROR_MODE or an AHI unit (0-3) */
     bc_mirror_core c;               /* ring, delay, drift (src/audio/bc_mirror_core.c) */
     uint32_t *store;
     /* AHI */
@@ -122,13 +167,14 @@ struct bc_mirror {
     bc_bool playing_ll;
     /* AHI drivers note the task that allocates the audio and signal it from
      * Start and Stop (the pattern of AHI's own example drivers), so one
-     * helper does all of it and lives as long as the mode plays */
+     * helper does all of it and lives as long as the mode plays. The
+     * ZZ9000AX has a helper of its own too (zx_task). */
     struct Task *lltask;
-    bc_bool helper;                 /* a helper owns the mode */
+    bc_bool helper;                 /* a helper owns the output */
     bc_bool ll_done;                /* main task: its done call has run */
     volatile bc_bool ll_gone;       /* helper: everything is closed again */
     LONG open_rc;                   /* OpenDevice's answer, from the helper */
-    bc_bool opening, closing, failed;   /* opening: the helper is still in OpenDevice */
+    bc_bool opening, closing, failed;   /* opening: the helper is still setting up */
     WORD *buf[2];
     uint32_t tmp[CHUNK];
     /* AmiGUS */
@@ -138,10 +184,21 @@ struct bc_mirror {
     bc_bool reserved, irq_on;
     volatile bc_bool playing;
     uint32_t agtmp[AG_FIFO_FRAMES];
+    /* ZZ9000AX (all of it belongs to the helper) */
+    struct Library *zx_lib;
+    volatile UBYTE *zx_board;
+    ULONG zx_board_size;
+    struct MsgPort *zx_port;
+    struct timerequest *zx_tr;
+    bc_bool zx_timer, zx_held, zx_swap;
+    ULONG zx_slot, zx_gen, zx_cap, zx_off, zx_seq, zx_beat;
+    volatile ULONG *zx_ring, *zx_pline, *zx_fline;
+    unsigned long long zx_write, zx_used;   /* ring bytes written, and taken by the card */
+    const char *zx_err;             /* why the helper gave up */
 };
 
 static char mirror_err[48];
-static int ll_live;                 /* helpers that own a mode right now */
+static int ll_live;                 /* helpers that own an output right now */
 static const char ag_owner[] = "BoingCast";
 
 const char *bc_mirror_error(void) { return mirror_err; }
@@ -219,8 +276,8 @@ static void ll_setup(bc_mirror *m)
  * core (a block of CHUNK frames, in the ring's layout, which on a big-endian
  * CPU is the interleaved 16-bit stereo AHI wants) and queued behind it.
  * It may run in an interrupt: the core takes no locks, the buffers are ours. */
-static ULONG ll_sound(__reg("a0") struct Hook *h, __reg("a2") struct AHIAudioCtrl *ac,
-                      __reg("a1") struct AHISoundMessage *sm)
+static ULONG ll_sound(BC_ASM(a0, struct Hook *h), BC_ASM(a2, struct AHIAudioCtrl *ac),
+                      BC_ASM(a1, struct AHISoundMessage *sm))
 {
     bc_mirror *m = (bc_mirror *)h->h_Data;
     int o = 1 - m->next;
@@ -353,7 +410,6 @@ static bc_bool ahi_open(bc_mirror *m, int unit)
 static void ahi_poll(bc_mirror *m)
 {
     int i;
-    if (m->kind == BC_MIRROR_MODE) return;      /* AHI drives it through the hook */
     if (!m->device_open || !m->req[1]) return;  /* still opening, or it failed */
     if (!m->busy[0] && !m->busy[1]) {
         m->link = NULL;
@@ -414,7 +470,7 @@ static void ag_fill(bc_mirror *m)
 typedef struct { bc_mirror *volatile m; } ag_slot_t;
 static ag_slot_t ag_slot;
 
-static LONG ag_irq(__reg("a0") APTR data)
+static LONG ag_irq(BC_ASM(a0, APTR data))
 {
     bc_mirror *m = ((ag_slot_t *)data)->m;
     UWORD st;
@@ -490,6 +546,312 @@ static void ag_close(bc_mirror *m)
     if (m->ag_lib) CloseLibrary(m->ag_lib);
 }
 
+/* ------------------------------------------------------------ ZZ9000AX */
+
+/* The ZZ9000AX through zz9k.library, as the card's AHI driver plays it: a
+ * direct-ring lease of the card's audio fabric. The card takes 44.1 kHz
+ * stereo 16-bit samples from a ring in its own memory, converts them to its
+ * 48 kHz output and mixes them with whatever else plays there. Writing
+ * the samples and the write cursor costs no mailbox call; the cursor is
+ * also the lease's heartbeat (the card ends a lease that stays quiet for
+ * 2 s). There is no interrupt for it: a helper process at priority 10
+ * wakes every 10 ms and writes whole 20 ms periods.
+ *
+ * The card gives credit for the ring only when its DAC has played a
+ * period (audio_fabric_lease.c, fabric_ring_source_retire), so the credit
+ * is the card's clock, and what is written but not yet credited is exactly
+ * what the card still holds. The helper keeps that at ZX_QUEUE frames:
+ * the local sound is that far behind the core (about 0.2 s), and the card
+ * always has more than its own fill-ahead (six periods) staged, which it
+ * also needs before it starts the lease. */
+
+/* the board: Zorro III, else Zorro II (expansion.library, as the SDK does) */
+static struct ConfigDev *zx_card(void)
+{
+    struct Library *ex = OpenLibrary((STRPTR)"expansion.library", 0);
+    struct ConfigDev *cd = NULL;
+    if (ex) {
+        cd = zx_FindConfigDev(ex, NULL, ZX_MNT, ZX_Z3);
+        if (!cd) cd = zx_FindConfigDev(ex, NULL, ZX_MNT, ZX_Z2);
+        CloseLibrary(ex);
+    }
+    return cd;
+}
+
+bc_bool bc_mirror_zz9000_present(void)
+{
+    struct Library *lib;
+    zx_caps caps;
+    bc_bool yes;
+    if (!zx_card()) return BC_FALSE;
+    lib = OpenLibrary((STRPTR)"zz9k.library", 2);
+    if (!lib) return BC_FALSE;
+    memset(&caps, 0, sizeof caps);
+    yes = zx_QueryCaps(lib, &caps) == 0 && (caps.caps & ZX_CAP_FABRIC) != 0;
+    CloseLibrary(lib);
+    return yes;
+}
+
+static void zx_request(zx_entry *rq, UWORD op)
+{
+    memset(rq, 0, sizeof *rq);
+    rq->op = op;
+    rq->flags = 1;                  /* ZZ9K_ENTRY_INLINE_PAYLOAD */
+    rq->len = sizeof rq->p;
+}
+
+/* The producer line under its seqlock: odd while it changes, the next even
+ * value once the write cursor (after the samples it covers), a new
+ * heartbeat and the flags (0: playing) are in. */
+static void zx_publish(bc_mirror *m)
+{
+    volatile ULONG *pl = m->zx_pline;
+    ULONG next = (m->zx_seq + 2) & ~1UL;
+    pl[0] = next | 1;
+    pl[1] = m->zx_gen;
+    pl[2] = (ULONG)(m->zx_write >> 32);
+    pl[3] = (ULONG)m->zx_write;
+    pl[4] = ++m->zx_beat;
+    pl[5] = 0;
+    pl[0] = next;
+    m->zx_seq = next;
+    CacheClearE((APTR)pl, 64, CACRF_ClearD);
+}
+
+/* The card's line: how far it has taken the ring. FALSE when the lease is
+ * gone (another generation, a fault status, a cursor out of reach). A line
+ * caught while the card writes it is read again; torn every time, the old
+ * credit stays. */
+static bc_bool zx_credit(bc_mirror *m)
+{
+    volatile ULONG *fl = m->zx_fline;
+    int i;
+    for (i = 0; i < 8; i++) {
+        ULONG seq, gen, hi, lo, st;
+        unsigned long long used;
+        CacheClearE((APTR)fl, 64, CACRF_ClearD);
+        seq = fl[0]; gen = fl[1]; hi = fl[2]; lo = fl[3]; st = fl[4];
+        if (seq != fl[0] || (seq & 1)) continue;
+        used = (unsigned long long)hi << 32 | lo;
+        if (gen != m->zx_gen || st || used > m->zx_write || m->zx_write - used > m->zx_cap) return BC_FALSE;
+        m->zx_used = used;
+        return BC_TRUE;
+    }
+    return BC_TRUE;
+}
+
+/* A grant is taken only when it is the lease asked for and both of its
+ * ranges lie inside the board; then the first publication makes it live. */
+static bc_bool zx_grant(bc_mirror *m, const ULONG *g, ULONG flags)
+{
+    ULONG ring = g[2], cap = g[3], ctl = g[4], size = m->zx_board_size;
+    m->zx_slot = g[0];
+    m->zx_gen = g[1];
+    m->zx_held = BC_TRUE;
+    m->zx_swap = !(flags & ZX_FL_BE);
+    if (!m->zx_gen || g[7] != (m->zx_swap ? ZX_CT_LE : ZX_CT_BE) || g[11] != RATE || g[5] != ZX_GEOMETRY ||
+        cap < ZX_QUEUE * 4 || cap % ZX_GEOMETRY || (ring & 3) || (ctl & 63) ||
+        ring > size || cap > size - ring || ctl > size || ZX_CTL_SIZE > size - ctl ||
+        (ctl < ring + cap && ring < ctl + ZX_CTL_SIZE))
+        return BC_FALSE;
+    m->zx_cap = cap;
+    m->zx_ring = (volatile ULONG *)(m->zx_board + ring);
+    m->zx_pline = (volatile ULONG *)(m->zx_board + ctl);
+    m->zx_fline = (volatile ULONG *)(m->zx_board + ctl + 64);
+    zx_publish(m);
+    return BC_TRUE;
+}
+
+/* Hand the lease back. A refusal changes nothing: without a heartbeat the
+ * card ends it within 2 s. */
+static void zx_release(bc_mirror *m)
+{
+    zx_entry rq, rp;
+    if (!m->zx_held) return;
+    m->zx_held = BC_FALSE;
+    zx_request(&rq, ZX_OP_RELEASE);
+    rq.p[0] = m->zx_slot;
+    rq.p[1] = m->zx_gen;
+    zx_Call(m->zx_lib, &rq, &rp, ZX_TICKS);
+}
+
+/* Slot 1, then slot 2 (the AHI driver or a player may have one). Big-endian
+ * samples first; firmware before that refuses the flag, and then this side
+ * swaps the bytes. */
+static const char *zx_acquire(bc_mirror *m)
+{
+    zx_entry rq, rp;
+    ULONG slot, flags = ZX_FL_RATE | ZX_FL_BE;
+    bc_bool busy = BC_FALSE;
+    for (slot = 1; slot <= 2; slot++) {
+        LONG st;
+        for (;;) {
+            zx_request(&rq, ZX_OP_ACQUIRE);
+            rq.p[0] = slot;
+            rq.p[1] = ZX_ID_STREAM;
+            rq.p[2] = ZX_GAIN;
+            rq.p[3] = flags;
+            rq.p[4] = RATE;
+            st = zx_Call(m->zx_lib, &rq, &rp, ZX_TICKS);
+            if (st != ZX_ST_BAD || !(flags & ZX_FL_BE)) break;
+            flags = ZX_FL_RATE;
+        }
+        if (st == ZX_ST_TIMEOUT) return "ZZ9000AX does not answer";
+        if (st == ZX_ST_BUSY) busy = BC_TRUE;
+        if (st) continue;
+        if (zx_grant(m, rp.p, flags)) return NULL;
+        zx_release(m);
+    }
+    return busy ? "ZZ9000AX in use" : "ZZ9000AX not available";
+}
+
+/* the library, the board, a firmware with source-rate leases and the
+ * output clock, the helper's timer, then the lease */
+static const char *zx_setup(bc_mirror *m)
+{
+    struct ConfigDev *cd;
+    zx_caps caps;
+    zx_service svc;
+    m->zx_lib = OpenLibrary((STRPTR)"zz9k.library", 2);
+    if (!m->zx_lib) return "no zz9k.library";
+    cd = zx_card();
+    if (!cd) return "no ZZ9000 card";
+    m->zx_board = (volatile UBYTE *)cd->cd_BoardAddr;
+    m->zx_board_size = cd->cd_BoardSize;
+    memset(&caps, 0, sizeof caps);
+    memset(&svc, 0, sizeof svc);
+    if (zx_QueryCaps(m->zx_lib, &caps) || !(caps.caps & ZX_CAP_FABRIC) ||
+        zx_QueryService(m->zx_lib, ZX_SVC_AUDIO, &svc) || !(svc.flags & ZX_SVC_RATE))
+        return "ZZ9000AX firmware too old";
+    m->zx_port = CreateMsgPort();
+    if (m->zx_port) m->zx_tr = (struct timerequest *)CreateIORequest(m->zx_port, sizeof(struct timerequest));
+    if (!m->zx_tr) return "out of memory";
+    if (OpenDevice((STRPTR)TIMERNAME, UNIT_MICROHZ, (struct IORequest *)m->zx_tr, 0)) return "no timer.device";
+    m->zx_timer = BC_TRUE;
+    return zx_acquire(m);
+}
+
+/* one period from the core into the ring, wrapping at its end */
+static void zx_put(bc_mirror *m)
+{
+    volatile ULONG *d = m->zx_ring + (m->zx_off >> 2);
+    ULONG first = (m->zx_cap - m->zx_off) >> 2, k;
+    bc_mirror_core_take(&m->c, m->tmp, ZX_FRAMES);
+    if (m->zx_swap)
+        for (k = 0; k < ZX_FRAMES; k++)
+            m->tmp[k] = ((m->tmp[k] & 0x00FF00FFUL) << 8) | ((m->tmp[k] >> 8) & 0x00FF00FFUL);
+    if (first > ZX_FRAMES) first = ZX_FRAMES;
+    for (k = 0; k < first; k++) d[k] = m->tmp[k];
+    for (; k < ZX_FRAMES; k++) m->zx_ring[k - first] = m->tmp[k];
+    CacheClearE((APTR)d, first * 4, CACRF_ClearD);
+    if (first < ZX_FRAMES) CacheClearE((APTR)m->zx_ring, (ZX_FRAMES - first) * 4, CACRF_ClearD);
+    m->zx_off = (m->zx_off + ZX_FRAMES * 4) % m->zx_cap;
+    m->zx_write += ZX_FRAMES * 4;
+}
+
+/* Top the card up to ZX_QUEUE frames, whole periods only. A helper held up
+ * past what the card has staged leaves it silent for a moment; the core's
+ * drift correction then takes the local sound back into step, as it does
+ * after a late AmiGUS interrupt. */
+static void zx_feed(bc_mirror *m)
+{
+    while ((ULONG)(m->zx_write - m->zx_used) + ZX_FRAMES * 4 <= ZX_QUEUE * 4)
+        zx_put(m);
+}
+
+/* the loop: credit, periods, heartbeat, then sleep 10 ms; until the
+ * mirror is closed (Ctrl-C) or the lease is gone */
+static const char *zx_play(bc_mirror *m)
+{
+    ULONG sig = 1UL << m->zx_port->mp_SigBit;
+    while (!m->closing) {
+        if (!zx_credit(m)) return "ZZ9000AX lease lost";
+        zx_feed(m);
+        zx_publish(m);
+        m->zx_tr->tr_node.io_Command = TR_ADDREQUEST;
+        m->zx_tr->tr_time.tv_secs = 0;
+        m->zx_tr->tr_time.tv_micro = ZX_WAKE_US;
+        SendIO((struct IORequest *)m->zx_tr);
+        Wait(sig | SIGBREAKF_CTRL_C);
+        if (!CheckIO((struct IORequest *)m->zx_tr)) AbortIO((struct IORequest *)m->zx_tr);
+        WaitIO((struct IORequest *)m->zx_tr);
+    }
+    return NULL;
+}
+
+/* lease back, timer and library closed: by the helper that opened them.
+ * The Ctrl-C of the close goes first, so that the release's mailbox wait
+ * does not take it for a cancel. */
+static void zx_teardown(bc_mirror *m)
+{
+    SetSignal(0, SIGBREAKF_CTRL_C);
+    zx_release(m);
+    if (m->zx_timer) CloseDevice((struct IORequest *)m->zx_tr);
+    if (m->zx_tr) DeleteIORequest((struct IORequest *)m->zx_tr);
+    if (m->zx_port) DeleteMsgPort(m->zx_port);
+    if (m->zx_lib) CloseLibrary(m->zx_lib);
+    m->zx_timer = BC_FALSE;
+    m->zx_tr = NULL;
+    m->zx_port = NULL;
+    m->zx_lib = NULL;
+}
+
+/* The helper, at priority 10 so that it wakes on time while the main task
+ * encrypts. A close (closing, then Ctrl-C) ends it; it says why it gave up
+ * in zx_err. */
+static void zx_task(void *arg)
+{
+    bc_mirror *m = (bc_mirror *)arg;
+    const char *err = NULL;
+    Forbid();
+    m->lltask = FindTask(NULL);
+    Permit();
+    SetTaskPri(m->lltask, 10);
+    if (!m->closing) err = zx_setup(m);
+    if (!err && !m->closing) {
+        m->opening = BC_FALSE;              /* from here a close waits for us */
+        err = zx_play(m);
+    }
+    zx_teardown(m);
+    m->zx_err = err;
+    m->ll_gone = BC_TRUE;
+}
+
+static void zx_free(bc_mirror *m)
+{
+    if (m->store) FreeVec(m->store);
+    FreeVec(m);
+}
+
+/* back on the main task: the helper has ended. A mirror closed in the
+ * meantime is freed here; otherwise its reason, if any, is reported. */
+static void zx_done(void *arg)
+{
+    bc_mirror *m = (bc_mirror *)arg;
+    ll_live--;
+    m->ll_done = BC_TRUE;
+    m->opening = BC_FALSE;
+    if (m->closing) {
+        zx_free(m);
+        return;
+    }
+    if (m->zx_err) {
+        strcpy(mirror_err, m->zx_err);
+        m->failed = BC_TRUE;
+    }
+}
+
+static bc_bool zx_open(bc_mirror *m)
+{
+    m->opening = BC_TRUE;
+    m->helper = BC_TRUE;
+    if (bc_offload_run(zx_task, zx_done, m)) { ll_live++; return BC_TRUE; }
+    m->helper = BC_FALSE;
+    m->opening = BC_FALSE;
+    strcpy(mirror_err, "no helper process");
+    return BC_FALSE;
+}
+
 /* ------------------------------------------------------------ common */
 
 /* allocate the ring (about 6 s), set the core up with what the chosen
@@ -507,11 +869,13 @@ bc_mirror *bc_mirror_open(int output, ULONG mode, bc_bool sync, int offset_ms)
     if (m->kind == BC_MIRROR_AMIGUS)   /* the FIFO holds between the watermark and full */
         bc_mirror_core_init(&m->c, m->store, RING, sync, offset_ms,
                             (AG_FIFO_FRAMES + AG_WTMK_WORDS / 2) / 2, 512);
+    else if (m->kind == BC_MIRROR_ZZ9000)   /* the queue on the card, half a period taken on average */
+        bc_mirror_core_init(&m->c, m->store, RING, sync, offset_ms, ZX_QUEUE - ZX_FRAMES / 2, 2 * ZX_FRAMES);
     else if (m->kind == BC_MIRROR_MODE)  /* one sound playing, one queued, and AHI's mixing buffer */
         bc_mirror_core_init(&m->c, m->store, RING, sync, offset_ms, CHUNK * 2, CHUNK);
     else                               /* one request playing, one queued */
         bc_mirror_core_init(&m->c, m->store, RING, sync, offset_ms, CHUNK * 3 / 2, CHUNK);
-    ok = m->kind == BC_MIRROR_AMIGUS ? ag_open(m) : ahi_open(m, output);
+    ok = m->kind == BC_MIRROR_AMIGUS ? ag_open(m) : m->kind == BC_MIRROR_ZZ9000 ? zx_open(m) : ahi_open(m, output);
     if (!ok) {
         if (!mirror_err[0]) strcpy(mirror_err, "out of memory");
         bc_mirror_close(m);
@@ -523,7 +887,7 @@ bc_mirror *bc_mirror_open(int output, ULONG mode, bc_bool sync, int offset_ms)
 void bc_mirror_set_offset(bc_mirror *m, int offset_ms)
 {
     if (!m) return;
-    if (m->kind >= BC_MIRROR_AMIGUS) Disable();     /* an interrupt or AHI's hook takes from the same core */
+    if (m->kind >= BC_MIRROR_AMIGUS) Disable();     /* an interrupt, AHI's hook or the ZZ9000AX helper takes from the same core */
     bc_mirror_core_set_offset(&m->c, offset_ms);
     if (m->kind >= BC_MIRROR_AMIGUS) Enable();
 }
@@ -537,7 +901,7 @@ ULONG bc_mirror_signal(bc_mirror *m)
 
 void bc_mirror_poll(bc_mirror *m)
 {
-    if (m && m->kind != BC_MIRROR_AMIGUS) ahi_poll(m);   /* the AmiGUS runs on its interrupt */
+    if (m && m->kind < BC_MIRROR_AMIGUS) ahi_poll(m);   /* the others run on their own */
 }
 
 void bc_mirror_stats(const bc_mirror *m, ULONG *dropped, ULONG *repeated, ULONG *underruns)
@@ -562,9 +926,9 @@ bc_bool bc_mirror_busy(void) { return ll_live > 0; }
 void bc_mirror_close(bc_mirror *m)
 {
     if (!m) return;
-    if (m->kind == BC_MIRROR_MODE && m->helper && !m->ll_done) {
+    if (m->helper && !m->ll_done) {
         /* the helper takes it down and its done call frees it. Once it
-         * plays we wait for that (a moment), so that the mode is free
+         * plays we wait for that (a moment), so that the output is free
          * again for whoever opens it next; while it still sets up (a
          * driver's requester may be open) we do not. */
         bc_bool wait;
@@ -574,6 +938,10 @@ void bc_mirror_close(bc_mirror *m)
         if (!m->ll_gone && m->lltask) Signal(m->lltask, SIGBREAKF_CTRL_C);
         Permit();
         if (wait) while (!m->ll_gone) Delay(1);
+        return;
+    }
+    if (m->kind == BC_MIRROR_ZZ9000) {          /* no helper ever ran, or it is done */
+        zx_free(m);
         return;
     }
     if (m->kind != BC_MIRROR_AMIGUS) {

@@ -21,7 +21,10 @@ Also by the same author: the Google Cast sender follows FXChainPlayer's
 casting code; the AmiGUS output (mirror mode) follows ProTracker 4.1. The
 AmiGUS PCM register layout is taken from the AmiGUS AHI
 driver's hardware header (christoph-fassbach/amigaos-AmiGUS, LGPL); no code
-of it is used.
+of it is used. The ZZ9000AX output (mirror mode) uses the audio fabric
+interface of the ZZ9000 SDK (BlitterStudio/zz9000-firmware, MIT): its
+mailbox requests and ring layout were read from the SDK headers; no code of
+it is used.
 
 Full license texts: licenses/THIRD-PARTY-NOTICES.txt.
 
