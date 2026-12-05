@@ -119,7 +119,7 @@ int bc_x25519_shared(uint8_t out[32], const uint8_t priv[32], const uint8_t peer
 void bc_ed25519_public(uint8_t pub[32], const uint8_t seed[32])
 {
     uint8_t priv[64];
-    if (curve_hw && curve_hw->ed_public(curve_hw->ctx, pub, seed) == 0)
+    if (curve_hw && curve_hw->ed_public && curve_hw->ed_public(curve_hw->ctx, pub, seed) == 0)
         return;
     ed25519_create_keypair(pub, priv, seed);
     bc_wipe(priv, sizeof priv);
@@ -131,7 +131,7 @@ void bc_ed25519_sign(uint8_t sig[64], const uint8_t seed[32],
                      const uint8_t *m, size_t len)
 {
     uint8_t pub[32], priv[64];
-    if (curve_hw && curve_hw->ed_sign(curve_hw->ctx, sig, seed, m, len) == 0)
+    if (curve_hw && curve_hw->ed_sign && curve_hw->ed_sign(curve_hw->ctx, sig, seed, m, len) == 0)
         return;
     ed25519_create_keypair(pub, priv, seed);
     ed25519_sign(sig, m, len, pub, priv);
@@ -143,7 +143,7 @@ void bc_ed25519_sign(uint8_t sig[64], const uint8_t seed[32],
 int bc_ed25519_verify(const uint8_t sig[64], const uint8_t pub[32],
                       const uint8_t *m, size_t len)
 {
-    if (curve_hw) {
+    if (curve_hw && curve_hw->ed_verify) {
         int r = curve_hw->ed_verify(curve_hw->ctx, sig, pub, m, len);
         if (r >= 0)
             return r == 0 ? 0 : -1;

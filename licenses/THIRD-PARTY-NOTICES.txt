@@ -40,6 +40,13 @@ amigaos-AmiGUS (christoph-fassbach/amigaos-AmiGUS), LGPL: the AmiGUS PCM
 register layout (offsets and bit values) was read from its hardware header.
 No code of it is used or shipped.
 
+ZZ9000 SDK (BlitterStudio/zz9000-firmware, sdk/), MIT: the ZZ9000AX audio
+fabric interface (mailbox requests, direct-ring and control-line layout,
+values of its constants) and the crypto service (shared buffers, AEAD,
+key-exchange and modular-exponentiation descriptors, library vectors) were
+read from include/zz9k/abi.h, audio.h, crypto.h, host/include/zz9k/host.h
+and amiga/fd/zz9k_lib.fd. No code of it is used or shipped.
+
 ================================================================================
 LICENSE TEXTS
 ================================================================================

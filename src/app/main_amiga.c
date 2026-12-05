@@ -105,7 +105,7 @@ static void run_any(void)
 /* A commodity tooltype given in the Shell (CX_POPKEY=..., APPICON=YES ...)? */
 static int is_tooltype(const char *a)
 {
-    static const char *const keys[] = { "CX_", "BUTTON=", "RECEIVER=", "LOCALUNIT=", "LOCALDELAY=",
+    static const char *const keys[] = { "CX_", "BUTTON=", "RECEIVER=", "LOCALUNIT=", "LOCALDELAY=", "LOCALWHEN=",
                                         "APPICON=", "TITLE=", "LOCALOFFSET=", "LANGUAGE=", "DONOTWAIT", NULL };
     int i, j;
     for (i = 0; keys[i]; i++) {

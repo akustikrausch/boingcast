@@ -47,14 +47,18 @@ What it does
   sound goes out bit for bit.
 - Mirror mode: plays on the receiver and on the Amiga's own output at the
   same time, in step: through any AHI card, picked by name, or directly on
-  an AmiGUS card. With "Play here anyway", it plays there without a
-  receiver too. A slider (-500..+1000 ms) matches the two by ear.
+  an AmiGUS or ZZ9000AX card. With "Play here anyway", it plays there
+  without a receiver too. A slider (-500..+1000 ms) matches the two by ear.
 - AirPods: pair them with an Apple TV (Settings, Remotes and Devices,
   Bluetooth), then stream BoingCast to that Apple TV, and the Amiga plays
   in the AirPods.
 - PowerPC: on a BlizzardPPC or CyberStorm PPC with WarpOS, the pairing
   calculations (and, where it is faster, the stream encryption) run on the
   PowerPC. Each PowerPC calculation must give known results first.
+- ZZ9000: the card's ARM does the key exchange of every connection, the
+  pairing calculation of a HomePod or Mac (and, where it is faster, the
+  stream encryption), through zz9k.library. Each calculation must give known
+  results first.
 - WAV files: drop one on the AppIcon, use Playback > Play file..., or
   ARexx PLAY.
 - 15 languages: English, Deutsch, Polski, Francais, Espanol, Italiano,
@@ -122,6 +126,8 @@ Third-party parts: pyatv (MIT), pair_ap (MIT), orlp/ed25519 (zlib),
 poly1305-donna (public domain); see NOTICE and THIRD-PARTY-NOTICES.txt.
 The AmiGUS register layout follows the AmiGUS AHI driver's hardware header
 (christoph-fassbach/amigaos-AmiGUS, LGPL); no code of it is used.
+The ZZ9000AX output uses the audio fabric interface of the ZZ9000 SDK
+(BlitterStudio/zz9000-firmware, MIT); no code of it is used.
 
 BoingCast is not affiliated with, authorized or endorsed by Apple Inc. or
 Google LLC. AirPlay, Apple TV, HomePod, HomeKit and macOS are trademarks of

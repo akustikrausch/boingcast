@@ -30,8 +30,8 @@ typedef struct bc_settings {
     bc_bool button;             /* the title-bar button */
     bc_bool appicon;            /* an icon on the Workbench */
     char hotkey[40];
-    int local_unit;             /* "also play here": -1 off, 4 AmiGUS direct, 5 the AHI mode below
-                                 * (0-3: an AHI unit, from settings before 1.0) */
+    int local_unit;             /* "also play here": -1 off, 4 AmiGUS direct, 5 the AHI mode below,
+                                 * 6 ZZ9000AX direct (0-3: an AHI unit, from settings before 1.0) */
     ULONG local_mode;           /* that AHI audio mode */
     char local_mode_name[40];   /* its name, to show it before AHI was asked */
     bc_bool local_sync;         /* in step with the receiver, else at once */

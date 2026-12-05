@@ -47,14 +47,43 @@ static void one_mont(const bc_kernels *k, uint32_t *out)
     to_mont(k, out, one);
 }
 
-/* out_m = g^e, g = 5, e of 32 or 64 bytes: the comb, or the plain window
- * exponentiation when a coprocessor does those. g_m: room for one number,
- * may be out_m. */
+/* out_m = base^e through a coprocessor that does whole exponentiations on
+ * plain big-endian numbers (base not in Montgomery form). 0 when it did,
+ * -1 when there is none or it declined this one: then the 68k does it. */
+static int pow_hw(bc_srp *s, uint32_t *out_m, const uint32_t *base, const uint8_t *e,
+                  size_t e_len)
+{
+    const bc_kernels *k = s->k;
+    const bc_powmod_hw *hw = k->powmod_hw;
+    uint8_t *b = (uint8_t *)s->table, *n = b + 384, *r = n + 384;   /* table: scratch */
+    uint32_t x[NW];
+    int rc;
+    if (!hw)
+        return -1;
+    bc_bn_to_be(b, base, NW);
+    bc_bn_to_be(n, bc_srp_N, NW);
+    rc = hw->modpow(hw->ctx, r, b, e, e_len, n, 384);
+    if (rc == 0) {
+        bc_bn_from_be(x, NW, r, 384);
+        to_mont(k, out_m, x);
+        if (s->progress)
+            s->progress(s->pctx, e_len, e_len);
+    }
+    bc_wipe(b, 3 * 384);
+    bc_wipe(x, sizeof x);
+    return rc;
+}
+
+/* out_m = g^e, g = 5, e of 32 or 64 bytes: a coprocessor for whole
+ * exponentiations, else the comb, or the plain window exponentiation when a
+ * stepping coprocessor does those. g_m: room for one number, may be out_m. */
 static void pow_g(bc_srp *s, uint32_t *out_m, const uint8_t *e, size_t e_len,
                   const uint32_t *one, uint32_t *g_m)
 {
     const bc_kernels *k = s->k;
     static const uint32_t five[NW] = { 5 };
+    if (pow_hw(s, out_m, five, e, e_len) == 0)
+        return;
     if (!k->modexp_hw) {
         bc_bn_comb_mont(k, out_m, bc_srp_comb[0][0], e, e_len, bc_srp_N,
                         BC_SRP_M0INV, one, NW, s->progress, s->pctx);
@@ -149,9 +178,13 @@ int bc_srp_process(bc_srp *s, const char *password, const uint8_t *salt,
     for (i = 0; i < 33; i++)
         bc_put_be32(e_be + 4 * (32 - i), e[i]);
 
-    /* e[32] is 0 or 1: its upper three bytes are never anything else */
-    bc_bn_modexp_mont(k, t, bm, e_be + 3, sizeof e_be - 3, bc_srp_N, BC_SRP_M0INV, one,
-                      NW, s->table, s->progress, s->pctx);       /* S */
+    /* e[32] is 0 or 1: its upper three bytes are never anything else. The
+     * coprocessor wants the base plain: kk is free again. */
+    if (k->powmod_hw)
+        from_mont(k, kk, bm);
+    if (!k->powmod_hw || pow_hw(s, t, kk, e_be + 3, sizeof e_be - 3))
+        bc_bn_modexp_mont(k, t, bm, e_be + 3, sizeof e_be - 3, bc_srp_N, BC_SRP_M0INV, one,
+                          NW, s->table, s->progress, s->pctx);   /* S */
     from_mont(k, t, t);
     nat = bc_bn_to_be_natural(buf, t, NW);
     bc_sha512(buf, nat, s->K);

@@ -148,7 +148,8 @@
 #define MSG_ABOUT_DONATIONS 145
 #define MSG_CX_DESCR 146
 #define MSG_AHI_UNIT 147
-#define BC_MSG_COUNT 148
+#define MSG_SET_ZZ9000 148
+#define BC_MSG_COUNT 149
 
 #ifdef BC_STRINGS_DEFAULTS
 static const char *const bc_default_strings[BC_MSG_COUNT] = {
@@ -300,6 +301,7 @@ static const char *const bc_default_strings[BC_MSG_COUNT] = {
     "Donations:",
     "Sound to AirPlay and Google Cast",
     "AHI unit",
+    "ZZ9000AX, direct",
 };
 #endif
 

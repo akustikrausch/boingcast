@@ -165,6 +165,32 @@ static void hw_run(void *ctx, uint32_t *acc, const uint32_t *t, const uint8_t *e
     }
 }
 
+/* a whole-exponentiation coprocessor in name only, on plain big-endian
+ * numbers as the ZZ9000 takes them; pow_decline turns every call down, so the
+ * 68k has to take over */
+static uint8_t sr_n_be[384];
+static int pow_calls, pow_decline;
+static int hw_pow(void *ctx, uint8_t *out, const uint8_t *base, const uint8_t *e, size_t e_len,
+                  const uint8_t *m, size_t mod_len)
+{
+    static uint32_t b[96], one[96], r[96], t[16 * 96];
+    (void)ctx;
+    pow_calls++;
+    if (pow_decline || mod_len != 384 || memcmp(m, sr_n_be, 384))
+        return -1;
+    bc_bn_from_be(b, 96, base, 384);
+    hwk->mont_mul(b, b, bc_srp_R2, bc_srp_N, BC_SRP_M0INV, 96);
+    memset(one, 0, sizeof one);
+    one[0] = 1;
+    hwk->mont_mul(one, one, bc_srp_R2, bc_srp_N, BC_SRP_M0INV, 96);
+    bc_bn_modexp_mont(hwk, r, b, e, e_len, bc_srp_N, BC_SRP_M0INV, one, 96, t, NULL, NULL);
+    memset(one, 0, sizeof one);
+    one[0] = 1;
+    hwk->mont_mul(r, r, one, bc_srp_N, BC_SRP_M0INV, 96);
+    bc_bn_to_be(out, r, 96);
+    return 0;
+}
+
 /* whole pairings with one kernel table, against Python */
 static void srp_cases(bc_srp *s, const bc_kernels *k, int from, int to)
 {
@@ -249,6 +275,26 @@ int main(void)
                                 sr_cases[0].B, (size_t)sr_cases[0].B_len) == 0);
         BC_CHECK_MEM(s->M1, sr_cases[0].M1, 64);
         BC_CHECK(hw_runs > 0);
+    }
+    {   /* the first case again, the exponentiations whole and elsewhere, then
+         * with that coprocessor declining every call */
+        bc_kernels k2 = k;
+        static bc_powmod_hw pw;
+        pw.modpow = hw_pow;
+        hwk = &k;
+        bc_bn_to_be(sr_n_be, bc_srp_N, 96);
+        k2.powmod_hw = &pw;
+        for (pow_decline = 0; pow_decline < 2; pow_decline++) {
+            pow_calls = 0;
+            memset(s, 0, sizeof *s);
+            bc_srp_start(s, &k2, sr_cases[0].a);
+            BC_CHECK(s->A_len == (size_t)sr_cases[0].A_len && memcmp(s->A, sr_cases[0].A, s->A_len) == 0);
+            BC_CHECK(bc_srp_process(s, sr_cases[0].pw, sr_cases[0].salt, 16,
+                                    sr_cases[0].B, (size_t)sr_cases[0].B_len) == 0);
+            BC_CHECK_MEM(s->K, sr_cases[0].K, 64);
+            BC_CHECK_MEM(s->M1, sr_cases[0].M1, 64);
+            BC_CHECK(pow_calls == 3);           /* g^a, g^x and S */
+        }
     }
     {   /* B = 0 and B = N are refused */
         static uint8_t z[384];

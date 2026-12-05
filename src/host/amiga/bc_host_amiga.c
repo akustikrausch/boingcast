@@ -28,6 +28,7 @@
 #include "../../net/bc_mdns.h"
 #include "../../ahi/bc_audio_port.h"
 #include "bc_ppc.h"
+#include "bc_zz9k.h"
 
 #define QMAX (64 * 1024)                /* per-connection TCP send queue */
 #define RXMAX 16384                     /* one receive buffer for every socket */
@@ -416,7 +417,8 @@ void bc_host_entropy(bc_host *h, uint8_t *out, size_t len)
 
 /* Boot sequence: TCP queues, bsdsocket.library V4+, timer.device on the
  * E-clock unit, the Debug switch, crypto kernels and their self-tests, the
- * optional PowerPC, then seed the RNG and store the next run's seed. */
+ * optional PowerPC, then a ZZ9000 for what the PowerPC left, then seed the
+ * RNG and store the next run's seed. */
 bc_host *bc_host_open(char *err, size_t errcap)
 {
     bc_host *h = (bc_host *)AllocVec(sizeof *h, MEMF_ANY | MEMF_CLEAR);
@@ -465,6 +467,10 @@ bc_host *bc_host_open(char *err, size_t errcap)
         env_log(h, BC_LOG_INFO, bc_ppc_name());
     if (*bc_ppc_note())
         env_log(h, BC_LOG_DEBUG, bc_ppc_note());
+    if (bc_zz9k_attach(&h->k, env_now_us, h))
+        env_log(h, BC_LOG_INFO, bc_zz9k_name());
+    if (*bc_zz9k_note())
+        env_log(h, BC_LOG_DEBUG, bc_zz9k_note());
     bc_host_entropy(h, seed, sizeof seed);
     bc_rng_seed(&h->rng, &h->k, seed, sizeof seed);
     bc_rng_bytes(&h->rng, seed, 32);         /* the next run's seed */
@@ -492,7 +498,7 @@ bc_host *bc_host_open(char *err, size_t errcap)
     return h;
 }
 
-/* Tear down in reverse: ring port, PowerPC, sockets and the library,
+/* Tear down in reverse: ring port, ZZ9000, PowerPC, sockets and the library,
  * queues, timer.device, port and request. Safe on a half-opened host. */
 void bc_host_close(bc_host *h)
 {
@@ -500,6 +506,7 @@ void bc_host_close(bc_host *h)
     if (!h)
         return;
     bc_host_publish_ring(h, NULL);
+    bc_zz9k_detach(&h->k);
     bc_ppc_detach(&h->k);
     if (SocketBase) {
         if (h->search) bc_host_search_stop(h, h->search);

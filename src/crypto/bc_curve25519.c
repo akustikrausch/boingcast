@@ -10,6 +10,8 @@
  * goes into the kernels, not here. */
 #include "bc_curve25519.h"
 #include "bc_fe25519.h"
+#include <string.h>                     /* for x25519_raw.c, here first: libnix's declares select() */
+#define select bc32_ge_select           /* so ge.c's own select() goes by another name */
 
 #define BC_FE32
 #define FE_H                             /* keeps fe.h with its ten limbs out */

@@ -41,11 +41,14 @@ void bc_ed25519_sign(uint8_t sig[64], const uint8_t seed[32],
 int bc_ed25519_verify(const uint8_t sig[64], const uint8_t pub[32],
                       const uint8_t *m, size_t len);
 
-/* A coprocessor for the curve operations (a PowerPC under WarpOS). Each
- * returns 0 when done, -1 when it could not run (the C code then does
- * it); ed_verify returns 1 for a signature that does not verify. */
+/* A coprocessor for the curve operations (a PowerPC under WarpOS, or the
+ * ARM of a ZZ9000 for X25519 alone). Each returns 0 when done, -1 when it
+ * could not run (the C code then does it); ed_verify returns 1 for a
+ * signature that does not verify. The ed_ ones may be NULL: then the C
+ * code does them. name is one word, for the About window. */
 typedef struct bc_curve_hw {
     void *ctx;
+    const char *name;
     int (*x25519)(void *ctx, uint8_t out[32], const uint8_t scalar[32],
                   const uint8_t *point);                  /* NULL: base point */
     int (*ed_public)(void *ctx, uint8_t pub[32], const uint8_t seed[32]);

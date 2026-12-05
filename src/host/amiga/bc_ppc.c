@@ -28,10 +28,11 @@
 #include "bc_ppc.h"
 #include "../../crypto/bc_bignum.h"
 #include "../../crypto/bc_hash.h"
-#include "../../crypto/bc_aead.h"
+#include "bc_coproc.h"
 #include "../../crypto/bc_srp_group.h"
 #include "../../crypto/ppc/bc_ppc_blob.h"
 #include "bc_ppc_kat.h"
+#include "bc_lvo.h"
 
 /* From the WarpOS 4/5 developer includes (powerpc/powerpc.h). */
 struct PPCArgs {
@@ -55,11 +56,11 @@ struct PPCArgs {
 
 static struct Library *PowerPCBase;
 
-/* Library calls as vbcc inline stubs: base in a6, args in registers, one jsr. */
-static LONG ppc_RunPPC(__reg("a6") struct Library *b, __reg("a0") struct PPCArgs *a) = "\tjsr\t-30(a6)";
-static ULONG ppc_GetCPU(__reg("a6") struct Library *b) = "\tjsr\t-42(a6)";
-static APTR ppc_AllocVec32(__reg("a6") struct Library *b, __reg("d0") ULONG size, __reg("d1") ULONG req) = "\tjsr\t-54(a6)";
-static void ppc_FreeVec32(__reg("a6") struct Library *b, __reg("a1") APTR mem) = "\tjsr\t-60(a6)";
+/* Library calls: base in a6, args in registers, one jsr (bc_lvo.h). */
+BC_LVO1(30, LONG, ppc_RunPPC, struct Library *, struct PPCArgs *, a0);
+BC_LVO0(42, ULONG, ppc_GetCPU, struct Library *);
+BC_LVO2(54, APTR, ppc_AllocVec32, struct Library *, ULONG, d0, ULONG, d1);
+BC_LVO1NR(60, ppc_FreeVec32, struct Library *, APTR, a1);
 
 /* Shared with bc_ppc_main.c (see there for the ops). */
 struct bc_ppc_job {
@@ -275,41 +276,6 @@ static int trial_curve(uint64_t *us, uint64_t (*now_us)(void *), void *ctx)
     return bad;
 }
 
-/* Eight audio-sized seals the 68k way and the coprocessor way: the time of
- * each (the trip to the PowerPC and back is part of it), and whether both
- * gave the same bytes. Returns -1 when they differ or memory is short. */
-static int trial_aead(bc_kernels *k, uint64_t *t68, uint64_t *tppc, uint64_t (*now_us)(void *), void *ctx)
-{
-    enum { LEN = 1408, ROUNDS = 8 };
-    uint8_t *b = AllocVec(2 * (LEN + 16), MEMF_PUBLIC);
-    uint8_t key[32], aad[8];
-    bc_aead_packet p;
-    uint64_t t0;
-    int i, r, same;
-    if (!b)
-        return -1;
-    for (i = 0; i < 32; i++) key[i] = (uint8_t)(i * 9 + 2);
-    for (i = 0; i < 8; i++) aad[i] = (uint8_t)(0x80 + i);
-    for (r = 0; r < 2; r++) {
-        uint8_t *d = b + r * (LEN + 16);
-        for (i = 0; i < LEN; i++) d[i] = (uint8_t)(i * 11);
-        k->aead_hw = r ? &ahw : NULL;
-        t0 = now_us ? now_us(ctx) : 0;
-        for (i = 0; i < ROUNDS; i++) {
-            memset(&p, 0, sizeof p);
-            p.data = d; p.len = LEN; p.aad = aad; p.aad_len = sizeof aad; p.tag = d + LEN;
-            bc_nonce_counter(p.nonce, 0, (uint32_t)i);
-            bc_aead_seal_batch(k, key, &p, 1);
-        }
-        t0 = now_us ? now_us(ctx) - t0 : 0;
-        if (r) *tppc = t0; else *t68 = t0;
-    }
-    k->aead_hw = NULL;
-    same = memcmp(b, b + LEN + 16, LEN + 16) == 0;
-    FreeVec(b);
-    return same ? 0 : -1;
-}
-
 /* Lift-off sequence: honour NoPPC, stay clear of a PowerUp-only system,
  * open WarpOS, load the code, flush the instruction cache, say hello (op 3
  * must answer 'Boin'), sit the known-answer exam for SRP and the curves,
@@ -362,6 +328,7 @@ bc_bool bc_ppc_attach(bc_kernels *k, uint64_t (*now_us)(void *), void *ctx)
     mhw.table = hw_table;
     mhw.run = hw_run;
     chw.ctx = NULL;
+    chw.name = "PowerPC";
     chw.x25519 = hw_x25519;
     chw.ed_public = hw_ed_public;
     chw.ed_sign = hw_ed_sign;
@@ -376,8 +343,9 @@ bc_bool bc_ppc_attach(bc_kernels *k, uint64_t (*now_us)(void *), void *ctx)
         goto fail;
     }
     ahw.ctx = NULL;
+    ahw.name = "PowerPC";
     ahw.seal = hw_seal;
-    if (trial_aead(k, &a68, &appc, now_us, ctx)) {
+    if (bc_coproc_trial_aead(k, &ahw, &a68, &appc, now_us, ctx)) {
         strcpy(note, "PowerPC: wrong result on the test input (ChaCha20-Poly1305), not used");
         goto fail;
     }

@@ -15,7 +15,12 @@
  *
  * Built without the C startup code: the first function must return -1 when
  * someone tries to run the file. A library, not a program; no double-click
- * party tricks. */
+ * party tricks. GCC emits the inline functions of the NDK headers where
+ * they stand, so under GCC that code comes before the headers, in
+ * assembler (and the Makefile keeps the order with -fno-toplevel-reorder). */
+#ifdef __GNUC__
+__asm__(".text\n\t.globl _bc_audio_nostart\n_bc_audio_nostart:\n\tmoveq #-1,d0\n\trts\n");
+#endif
 #include <exec/types.h>
 #include <exec/memory.h>
 #include <exec/libraries.h>
@@ -35,6 +40,7 @@
 #include <proto/timer.h>
 
 #include "bc_audio_port.h"
+#include "../host/amiga/bc_lvo.h"
 
 #define LIBNAME   "boingcast.audio"
 #define LIBVER    4
@@ -43,9 +49,11 @@
 #define MODE_44   0x0B0C0001UL
 #define MODE_22   0x0B0C0002UL
 
-/* --- first code in the file: refuse to run, politely --- */
+/* --- first code in the file (vbcc): refuse to run, politely --- */
+#ifndef __GNUC__
 LONG bc_audio_nostart(void);
 LONG bc_audio_nostart(void) { return -1; }
+#endif
 
 struct ExecBase *SysBase;
 struct DosLibrary *DOSBase;
@@ -94,7 +102,7 @@ static ULONG tag_data(struct TagItem *t, ULONG tag, ULONG def)
 
 /* Call a hook: a0 = hook, a2 = object, a1 = message (as CallHookPkt does,
  * without needing utility.library). */
-typedef ULONG (*hook_entry)(__reg("a0") struct Hook *, __reg("a2") APTR, __reg("a1") APTR);
+typedef ULONG (*hook_entry)(BC_ASM(a0, struct Hook *h), BC_ASM(a2, APTR obj), BC_ASM(a1, APTR msg));
 static ULONG call_hook(struct Hook *h, APTR obj, APTR msg)
 {
     return ((hook_entry)h->h_Entry)(h, obj, msg);
@@ -289,8 +297,8 @@ static void slave(void)
 
 /* AHIsub_AllocAudio: one drv per AHIAudioCtrl, mode picks 44.1 or 22 kHz.
  * Answers AHISF_MIXING | AHISF_TIMING | AHISF_KNOWSTEREO. */
-static ULONG AllocAudio(__reg("a1") struct TagItem *tags, __reg("a2") struct AHIAudioCtrlDrv *ac,
-                        __reg("a6") BCBase *base)
+static ULONG AllocAudio(BC_ASM(a1, struct TagItem *tags), BC_ASM(a2, struct AHIAudioCtrlDrv *ac),
+                        BC_ASM(a6, BCBase *base))
 {
     drv *d;
     ULONG id = tag_data(tags, AHIDB_AudioID, MODE_44);
@@ -305,10 +313,10 @@ static ULONG AllocAudio(__reg("a1") struct TagItem *tags, __reg("a2") struct AHI
     return AHISF_MIXING | AHISF_TIMING | AHISF_KNOWSTEREO;
 }
 
-static void Stop(__reg("d0") ULONG flags, __reg("a2") struct AHIAudioCtrlDrv *ac, __reg("a6") BCBase *base);
+static void Stop(BC_ASM(d0, ULONG flags), BC_ASM(a2, struct AHIAudioCtrlDrv *ac), BC_ASM(a6, BCBase *base));
 
 /* AHIsub_FreeAudio: stop the slave if it still runs, then free the drv. */
-static void FreeAudio(__reg("a2") struct AHIAudioCtrlDrv *ac, __reg("a6") BCBase *base)
+static void FreeAudio(BC_ASM(a2, struct AHIAudioCtrlDrv *ac), BC_ASM(a6, BCBase *base))
 {
     drv *d = (drv *)ac->ahiac_DriverData;
     if (!d) return;
@@ -322,10 +330,10 @@ static void FreeAudio(__reg("a2") struct AHIAudioCtrlDrv *ac, __reg("a6") BCBase
  * or from inside the slave's own hooks). */
 void bc_ahisub_disable(void);
 void bc_ahisub_enable(void);
-void bc_disable_c(__reg("a2") struct AHIAudioCtrlDrv *ac);
-void bc_enable_c(__reg("a2") struct AHIAudioCtrlDrv *ac);
+void bc_disable_c(BC_ASM(a2, struct AHIAudioCtrlDrv *ac));
+void bc_enable_c(BC_ASM(a2, struct AHIAudioCtrlDrv *ac));
 
-void bc_disable_c(__reg("a2") struct AHIAudioCtrlDrv *ac)
+void bc_disable_c(BC_ASM(a2, struct AHIAudioCtrlDrv *ac))
 {
     drv *d = (drv *)ac->ahiac_DriverData;
     if (!d) return;
@@ -334,7 +342,7 @@ void bc_disable_c(__reg("a2") struct AHIAudioCtrlDrv *ac)
     Enable();
 }
 
-void bc_enable_c(__reg("a2") struct AHIAudioCtrlDrv *ac)
+void bc_enable_c(BC_ASM(a2, struct AHIAudioCtrlDrv *ac))
 {
     drv *d = (drv *)ac->ahiac_DriverData;
     struct Process *p;
@@ -350,7 +358,7 @@ void bc_enable_c(__reg("a2") struct AHIAudioCtrlDrv *ac)
 /* AHIsub_Start: playback only. Allocate the mix buffer, launch the slave
  * at priority 10, hand it the drv through tc_UserData and wait until it
  * reports in (it has its timer, or it gave up). */
-static ULONG Start(__reg("d0") ULONG flags, __reg("a2") struct AHIAudioCtrlDrv *ac, __reg("a6") BCBase *base)
+static ULONG Start(BC_ASM(d0, ULONG flags), BC_ASM(a2, struct AHIAudioCtrlDrv *ac), BC_ASM(a6, BCBase *base))
 {
     drv *d = (drv *)ac->ahiac_DriverData;
     (void)base;
@@ -386,14 +394,14 @@ static ULONG Start(__reg("d0") ULONG flags, __reg("a2") struct AHIAudioCtrlDrv *
     return AHIE_OK;
 }
 
-static void Update(__reg("d0") ULONG flags, __reg("a2") struct AHIAudioCtrlDrv *ac)
+static void Update(BC_ASM(d0, ULONG flags), BC_ASM(a2, struct AHIAudioCtrlDrv *ac))
 {
     (void)flags; (void)ac;            /* the slave reads the hooks every pass */
 }
 
 /* AHIsub_Stop: set quit, kick a slave that sleeps in AHIsub_Disable, and
  * wait until it has left the building; then free the mix buffer. */
-static void Stop(__reg("d0") ULONG flags, __reg("a2") struct AHIAudioCtrlDrv *ac, __reg("a6") BCBase *base)
+static void Stop(BC_ASM(d0, ULONG flags), BC_ASM(a2, struct AHIAudioCtrlDrv *ac), BC_ASM(a6, BCBase *base))
 {
     drv *d = (drv *)ac->ahiac_DriverData;
     (void)base;
@@ -425,8 +433,8 @@ static ULONG Unknown(void) { return AHIS_UNKNOWN; }
 
 /* AHIsub_GetAttr: the driver's business card. One fixed
  * frequency per mode, 16 bit, one output, no recording. */
-static LONG GetAttr(__reg("d0") ULONG attr, __reg("d1") LONG arg, __reg("d2") LONG def,
-                    __reg("a1") struct TagItem *tags, __reg("a2") struct AHIAudioCtrlDrv *ac)
+static LONG GetAttr(BC_ASM(d0, ULONG attr), BC_ASM(d1, LONG arg), BC_ASM(d2, LONG def),
+                    BC_ASM(a1, struct TagItem *tags), BC_ASM(a2, struct AHIAudioCtrlDrv *ac))
 {
     ULONG id = tag_data(tags, AHIDB_AudioID, MODE_44);
     LONG freq = id == MODE_22 ? 22050 : 44100;
@@ -455,16 +463,16 @@ static ULONG HardwareControl(void) { return 0; }
 
 /* ---- library plumbing: the classic exec library dance ---- */
 
-static BPTR LibExpunge(__reg("a6") BCBase *base);
+static BPTR LibExpunge(BC_ASM(a6, BCBase *base));
 
-static struct Library *LibOpen(__reg("a6") BCBase *base)
+static struct Library *LibOpen(BC_ASM(a6, BCBase *base))
 {
     base->lib.lib_OpenCnt++;
     base->lib.lib_Flags &= ~LIBF_DELEXP;
     return &base->lib;
 }
 
-static BPTR LibClose(__reg("a6") BCBase *base)
+static BPTR LibClose(BC_ASM(a6, BCBase *base))
 {
     if (--base->lib.lib_OpenCnt == 0 && (base->lib.lib_Flags & LIBF_DELEXP))
         return LibExpunge(base);
@@ -473,7 +481,7 @@ static BPTR LibClose(__reg("a6") BCBase *base)
 
 /* Expunge: delayed while anyone has us open, else unlink, close dos and
  * free the base (negative plus positive size); hands back the SegList. */
-static BPTR LibExpunge(__reg("a6") BCBase *base)
+static BPTR LibExpunge(BC_ASM(a6, BCBase *base))
 {
     BPTR seg;
     if (base->lib.lib_OpenCnt) {
@@ -490,7 +498,7 @@ static BPTR LibExpunge(__reg("a6") BCBase *base)
 static ULONG Reserved(void) { return 0; }
 
 /* RTF_AUTOINIT init: fill in the Library node and open dos.library V37. */
-static struct Library *Init(__reg("d0") BCBase *base, __reg("a0") BPTR seg, __reg("a6") struct ExecBase *sb)
+static struct Library *Init(BC_ASM(d0, BCBase *base), BC_ASM(a0, BPTR seg), BC_ASM(a6, struct ExecBase *sb))
 {
     SysBase = sb;
     base->seg = seg;

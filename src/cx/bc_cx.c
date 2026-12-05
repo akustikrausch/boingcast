@@ -374,7 +374,8 @@ static void mirror_check(cx *x)
         x->mirror_failed = BC_TRUE;
     }
     if (x->mirror && x->mirror_sync != sync) mirror_down(x);    /* the delay changes with the stream */
-    if (want && !x->mirror && !x->mirror_failed && !(x->local_unit == BC_MIRROR_MODE && bc_mirror_busy())) {
+    if (want && !x->mirror && !x->mirror_failed &&
+        !((x->local_unit == BC_MIRROR_MODE || x->local_unit == BC_MIRROR_ZZ9000) && bc_mirror_busy())) {
         x->mirror = bc_mirror_open(x->local_unit, x->local_mode, sync, x->set.local_offset);
         x->mirror_sync = sync;
         if (x->mirror) bc_host_publish_mirror(x->h, bc_mirror_ring(x->mirror));
@@ -828,7 +829,7 @@ static void handle_rexx(cx *x)
 static void gui_info(cx *x)
 {
     bc_gui_info in;
-    static char kern[96];
+    static char kern[128];
     int i;
     if (!x->gui) return;
     memset(&in, 0, sizeof in);
@@ -869,10 +870,17 @@ static void gui_info(cx *x)
     {
         static const char *tn[] = { "C", "68020/030", "68040", "68060", "68060-noFPU", "Emu68", "68080" };
         const bc_kernels *k = bc_host_kernels(x->h);
+        const bc_curve_hw *cw = bc_hash_curve_hw();
+        char cv[40];
+        /* a coprocessor without Ed25519 (the ZZ9000) shares the curves
+         * with the 68k: "ZZ9000/68060" */
+        if (!cw) strcpy(cv, tn[k->chosen[4]]);
+        else if (cw->ed_sign) strcpy(cv, cw->name);
+        else sprintf(cv, "%s/%s", cw->name, tn[k->chosen[4]]);
         /* all but the last must stay one word each (the About page splits there) */
-        sprintf(kern, "chacha=%s poly=%s curves=%s mont=%s", k->aead_hw ? "PowerPC" : tn[k->chosen[0]],
-                k->aead_hw ? "PowerPC" : tn[k->chosen[1]], bc_hash_curve_hw() ? "PowerPC" : tn[k->chosen[4]],
-                k->modexp_hw ? k->modexp_hw->name : tn[k->chosen[2]]);
+        sprintf(kern, "chacha=%s poly=%s curves=%s mont=%s", k->aead_hw ? k->aead_hw->name : tn[k->chosen[0]],
+                k->aead_hw ? k->aead_hw->name : tn[k->chosen[1]], cv,
+                k->powmod_hw ? k->powmod_hw->name : k->modexp_hw ? k->modexp_hw->name : tn[k->chosen[2]]);
         in.kernels = kern;
     }
     {
@@ -917,7 +925,7 @@ static void settings_parse(bc_settings *st, char *text)
         else if (!strcmp(line, "button")) st->button = atoi(eq) != 0;
         else if (!strcmp(line, "appicon")) st->appicon = atoi(eq) != 0;
         else if (!strcmp(line, "hotkey") && *eq) { strncpy(st->hotkey, eq, sizeof st->hotkey - 1); st->hotkey[sizeof st->hotkey - 1] = 0; }
-        else if (!strcmp(line, "localunit")) st->local_unit = atoi(eq) >= 0 && atoi(eq) <= BC_MIRROR_MODE ? atoi(eq) : -1;
+        else if (!strcmp(line, "localunit")) st->local_unit = atoi(eq) >= 0 && atoi(eq) <= BC_MIRROR_ZZ9000 ? atoi(eq) : -1;
         else if (!strcmp(line, "localmode")) st->local_mode = (ULONG)strtoul(eq, NULL, 10);
         else if (!strcmp(line, "localname")) { strncpy(st->local_mode_name, eq, sizeof st->local_mode_name - 1); st->local_mode_name[sizeof st->local_mode_name - 1] = 0; }
         else if (!strcmp(line, "localoffset")) st->local_offset = clamp_offset(atoi(eq));
@@ -1332,7 +1340,7 @@ int bc_cx_run(int argc, char **argv)
         }
         if (load_setting(&x, "mirror", v, sizeof v) == 0) x.mirror_on = v[0] == '1';
     }
-    {   /* the settings: tooltypes first (LOCALUNIT=0..3|AMIGUS, LOCALDELAY=SYNC|DIRECT, LOCALOFFSET=ms,
+    {   /* the settings: tooltypes first (LOCALUNIT=0..3|AMIGUS|ZZ9000AX, LOCALDELAY=SYNC|DIRECT, LOCALOFFSET=ms,
          * BUTTON, APPICON, TITLE=NO|HIPPO, RECEIVER=LAST, CX_POPKEY), then what was saved */
         const char *u = (const char *)ArgString((CONST_STRPTR *)tt, (STRPTR)"LOCALUNIT", (STRPTR)"");
         const char *d = (const char *)ArgString((CONST_STRPTR *)tt, (STRPTR)"LOCALDELAY", (STRPTR)"SYNC");
@@ -1347,7 +1355,8 @@ int bc_cx_run(int argc, char **argv)
             const char *wh = (const char *)ArgString((CONST_STRPTR *)tt, (STRPTR)"LOCALWHEN", (STRPTR)"ALWAYS");
             x.set.local_always = !(wh[0] == 'S' || wh[0] == 's');
         }
-        x.set.local_unit = (u[0] >= '0' && u[0] <= '3' && !u[1]) ? u[0] - '0' : ieq(u, "AMIGUS") ? BC_MIRROR_AMIGUS : -1;
+        x.set.local_unit = (u[0] >= '0' && u[0] <= '3' && !u[1]) ? u[0] - '0' : ieq(u, "AMIGUS") ? BC_MIRROR_AMIGUS :
+                           ieq(u, "ZZ9000AX") ? BC_MIRROR_ZZ9000 : -1;
         if ((u[0] == '0' && (u[1] == 'x' || u[1] == 'X')) || u[0] == '$') {    /* an AHI mode id, hex */
             x.set.local_mode = (ULONG)strtoul(u + (u[0] == '$' ? 1 : 2), NULL, 16);
             x.set.local_unit = x.set.local_mode ? BC_MIRROR_MODE : -1;
