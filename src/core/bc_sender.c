@@ -1334,10 +1334,10 @@ static void handle_ap2_stream(bc_sender *s, const uint8_t *b, size_t n)
         /* debug aid: the reply's first bytes, for receivers
          * that answer in a shape we do not know yet */
         static const char dg[] = "0123456789abcdef";
-        char hx[2 * 48 + 1];
+        char hx[2 * 48 + 1], *h = hx;
         size_t i, k = n < 48 ? n : 48;
-        for (i = 0; i < k; i++) { hx[2 * i] = dg[b[i] >> 4]; hx[2 * i + 1] = dg[b[i] & 15]; }
-        hx[2 * k] = 0;
+        for (i = 0; i < k; i++) { *h++ = dg[b[i] >> 4]; *h++ = dg[b[i] & 15]; }
+        *h = 0;
         logf_(s, BC_LOG_DEBUG, "stream SETUP reply starts ", k ? hx : "(empty)");
         fail(s, BC_ERR_PROTOCOL, "stream SETUP returned no data port");
         return;
