@@ -711,7 +711,7 @@ static int command(cx *x, char *line)
         }
         return 0;
     }
-    if (ieq(line, "VERSION")) {         /* "1.0.0 (2.12.2026, 22dcdff)": which build runs */
+    if (ieq(line, "VERSION")) {         /* "1.1.0 (9.12.2026, 3ba4f46)": which build runs */
         sprintf(x->result, "%s (%s, %s)", BC_VERSION, BC_DATE, BC_COMMIT);
         return 0;
     }

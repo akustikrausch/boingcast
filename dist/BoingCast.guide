@@ -1,6 +1,6 @@
 @database BoingCast.guide
 @author "Andreas Wendorf (Akustikrausch)"
-@$VER: BoingCast.guide 1.0.0 (2.12.2026)
+@$VER: BoingCast.guide 1.1.0 (9.12.2026)
 @index Index
 @wordwrap
 
@@ -337,7 +337,7 @@ Port @{b}BOINGCAST@{ub}. With OPTIONS RESULTS, the answer is in RESULT. RC is 0 
 @{b}State@{ub}
   STATUS            one line: idle, connecting to ..., streaming to ...
   INFO              everything, one key=value per line (see below)
-  VERSION           version, build date and build: 1.0.0 (2.12.2026, 22dcdff)
+  VERSION           version, build date and build: 1.1.0 (9.12.2026, 3ba4f46)
 
 @{b}Windows@{ub}
   SHOW              open the main window
@@ -348,7 +348,7 @@ Port @{b}BOINGCAST@{ub}. With OPTIONS RESULTS, the answer is in RESULT. RC is 0 
   QUIT              end BoingCast
 
 @{b}INFO@{ub} returns these lines:
-  version=1.0.0
+  version=1.1.0
   state=idle | connecting | pairing | code | streaming | failed
   receiver=the receiver's name
   volume=0..100

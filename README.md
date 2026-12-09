@@ -8,7 +8,7 @@
 Apple TV, HomePod, a Mac, AirPlay 2 speakers, Chromecast and Google TV.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0.0-ff6600" alt="version 1.0.0">
+  <img src="https://img.shields.io/badge/version-1.1.0-ff6600" alt="version 1.1.0">
   <img src="https://img.shields.io/badge/AmigaOS-3.0%2B-ff6600" alt="AmigaOS 3.0+">
   <img src="https://img.shields.io/badge/CPU-68020%2B-ff6600" alt="68020+">
   <img src="https://img.shields.io/badge/audio-AHI-3366aa" alt="AHI">
@@ -244,7 +244,7 @@ MIRROR DELAY 120     fine tuning of mirror mode in ms (-500..1000)
 MIRROR WHEN ALWAYS   mirror mode also without a receiver (or STREAMING)
 STATUS               idle, connecting, streaming or error, and the receiver
 INFO                 everything at once, one key=value per line
-VERSION              version, build date and build, e.g. 1.0.0 (2.12.2026, 22dcdff)
+VERSION              version, build date and build, e.g. 1.1.0 (9.12.2026, 3ba4f46)
 SHOW                 open the window
 SETTINGS             open the settings
 SOUND                open the sound window
