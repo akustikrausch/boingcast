@@ -142,9 +142,9 @@ measured yet.
 ### ZZ9000
 
 With an MNT ZZ9000 and zz9k.library, BoingCast uses the card's crypto
-service: X25519 of every connection (zz9k.library 2.23 or newer) and the
-SRP exponentiations of the HomePod and Mac pairing (2.45 or newer, firmware
-with modular exponentiation). ChaCha20-Poly1305 of the stream goes to the
+service: X25519 of every connection (ZZ9000 release v2.9.1 or newer) and
+the SRP exponentiations of the HomePod and Mac pairing (zz9k.library 2.45
+with firmware that offers modular exponentiation, both in v3.0.0-rc1). ChaCha20-Poly1305 of the stream goes to the
 card only when it is faster there than on the 68k, trip included. Ed25519
 stays on the 68k (the card has none). Each operation must give a known
 answer first; a call that fails later sends that operation back to the 68k
@@ -157,12 +157,12 @@ ZZ9000 only takes what the PowerPC left free.
 With a ZZ9000AX, "ZZ9000AX, direct" in the sound card list plays the mirror
 copy through a direct ring on the card's audio fabric, beside whatever else
 plays there (`LOCALUNIT=ZZ9000AX`). It needs firmware that leases 44.1 kHz
-rings. While the card has no place free ("ZZ9000AX in use"), or after it
+rings (v2.9.1 or newer). While the card has no place free ("ZZ9000AX in use"), or after it
 took the lease back, BoingCast asks again every second.
 
-Thanks to Dimitris Panokostas (midwan) for the idea and for what his tests
-on a real card showed. This support is new, and BoingCast's own code has
-not run on a real ZZ9000 yet.
+Thanks to Dimitris Panokostas (midwan) for the idea and for testing it on
+his A4000/060 with a ZZ9000AX: the crypto offload and "ZZ9000AX, direct"
+(streaming to a Google Cast speaker) both worked there.
 
 ## Installation
 

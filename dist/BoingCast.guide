@@ -281,15 +281,15 @@ This has run in WinUAE's emulation of a BlizzardPPC only. Real cards have not be
 @node ZZ9000 "ZZ9000"
 With an MNT ZZ9000 and zz9k.library, BoingCast lets the card's ARM do some of the heavy calculations:
 
-  - the keys of every connection (X25519), with zz9k.library 2.23 or newer,
-  - the pairing with a HomePod or a Mac (SRP), with zz9k.library 2.45 or newer and firmware that offers modular exponentiation,
+  - the keys of every connection (X25519), with ZZ9000 release v2.9.1 or newer,
+  - the pairing with a HomePod or a Mac (SRP), with zz9k.library 2.45 and firmware that offers modular exponentiation (both in v3.0.0-rc1 or newer),
   - the encryption of the sound, but only if the card is faster at it than the 68k, trip there and back included.
 
 The signatures (Ed25519) stay on the 68k: the card has none. Each operation must give a known answer before it is used, and an operation that fails later goes back to the 68k for the rest of the run. A card that is busy for a moment is asked again; if it stays busy, the 68k does that one calculation. On a Zorro II card only the keys and the pairing go to the card: its shared memory is small, and the sound would not gain there. With a PowerPC card as well, the ZZ9000 takes only what the PowerPC left free. The @{"About window" link About} shows what runs where.
 
-@{b}ZZ9000AX, direct:@{ub} with a ZZ9000AX, the @{"sound card list" link Settings} offers "ZZ9000AX, direct": @{"mirror mode" link Mirror} then plays through a ring on the card's audio fabric, without AHI, and the card mixes it with whatever else plays there. It needs firmware that leases 44.1 kHz rings. "ZZ9000AX in use" means both places on the card are taken (one only on Zorro II, where the card's own AHI driver and BoingCast cannot play at once): BoingCast asks again every second and starts by itself when a place is free, also after the card took one back. "ZZ9000AX firmware too old" means the firmware has no such rings. The list offers the entry on every ZZ9000 with such firmware; BoingCast cannot see whether the ZZ9000AX itself is fitted.
+@{b}ZZ9000AX, direct:@{ub} with a ZZ9000AX, the @{"sound card list" link Settings} offers "ZZ9000AX, direct": @{"mirror mode" link Mirror} then plays through a ring on the card's audio fabric, without AHI, and the card mixes it with whatever else plays there. It needs firmware that leases 44.1 kHz rings (v2.9.1 or newer). "ZZ9000AX in use" means both places on the card are taken. On Zorro II there is only one such place: BoingCast and the card's PCM AHI modes share it and cannot play at once; the newer AHI modes that mix on the card use a separate voice place (not yet tried on Zorro II). While the card has no place free, BoingCast asks again every second and starts by itself when a place is free, also after the card took one back. "ZZ9000AX firmware too old" means the firmware has no such rings. The list offers the entry on every ZZ9000 with such firmware; BoingCast cannot see whether the ZZ9000AX itself is fitted.
 
-This support is new and BoingCast's own code has not run on a real ZZ9000 yet. Thanks to Dimitris Panokostas (midwan) for the idea and for what his tests on a real card showed about it.
+Thanks to Dimitris Panokostas (midwan) for the idea and for testing it on his A4000/060 with a ZZ9000AX: the calculations on the card and "ZZ9000AX, direct" (streaming to a Google Cast speaker) both worked there.
 
 @{b}Switching the crypto off:@{ub} SetEnv BoingCast/NoZZ9000 1.
 @endnode
