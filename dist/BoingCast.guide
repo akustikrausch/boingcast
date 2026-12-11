@@ -6,7 +6,7 @@
 
 @node Main "BoingCast"
 
-                              @{b}BoingCast 1.0@{ub}
+                              @{b}BoingCast 1.1@{ub}
 
         Sends the Amiga's sound to AirPlay 2 and Google Cast receivers.
 
