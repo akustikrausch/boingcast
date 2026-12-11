@@ -437,7 +437,7 @@ Without arguments, or with @{"tooltypes" link Tooltypes} as arguments (for examp
 @{b}New in 1.1.0@{ub}
 
   - @{"ZZ9000" link ZZ9000}: the card's ARM computes the keys of every connection and the pairing with a HomePod or a Mac, and encrypts the sound where it is faster at it. A ZZ9000AX can play the @{"mirror" link Mirror} copy directly.
-  - @{"Google Cast" link Cast}: AES-128-GCM is offered beside ChaCha20-Poly1305, also with RSA key exchange, for receiver programs such as AirReceiver for Windows.
+  - @{"Google Cast" link Cast}: AES-128-GCM is offered beside ChaCha20-Poly1305, also with RSA key exchange, for receivers that do not speak ChaCha20.
   - Google Cast: the sound and the cover are served under an address only the chosen receiver is told.
   - AHI driver 4.3: a program that switches the mixer off waits for a mixing pass in progress.
   - Start: when the check of the encryption finds a fault in one variant of the code, another one is used; BoingCast stops only if none is right, and says which part failed.

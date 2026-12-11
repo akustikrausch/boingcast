@@ -109,7 +109,8 @@ The AirPlay part is a port of
 [airplay2-sender-cpp](https://github.com/akustikrausch/airplay2-sender-cpp),
 which was tested against Apple TV 4K, HomePod and macOS receivers. BoingCast
 itself has run on an A1200 with an Apple TV 4K, the macOS receiver and a
-Google TV.
+Google TV, and on an A4000/060 with a ZZ9000AX and a Google Cast speaker
+(tested by Dimitris Panokostas).
 
 ### Slower Amigas
 

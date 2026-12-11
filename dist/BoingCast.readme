@@ -70,7 +70,8 @@ fine for music and demos, not for playing a game by ear.
 The AirPlay part is a C99 port of airplay2-sender-cpp by the same author,
 which was tested against Apple TV 4K, HomePod and macOS receivers.
 BoingCast itself has run on an A1200 (PiStorm32 Lite) with an Apple TV 4K,
-the macOS receiver and a Google TV.
+the macOS receiver and a Google TV, and on an A4000/060 with a ZZ9000AX
+and a Google Cast speaker (tested by Dimitris Panokostas).
 
 
 New in 1.1.0
@@ -79,8 +80,8 @@ New in 1.1.0
 - ZZ9000: the card's ARM does X25519 and the SRP pairing, and the stream
   encryption where it is faster; a ZZ9000AX plays the mirror copy directly.
 - Google Cast: AES-128-GCM beside ChaCha20-Poly1305, also with RSA key
-  exchange (receiver programs on Windows such as AirReceiver); the stream
-  address carries a random token.
+  exchange, for receivers that do not speak ChaCha20; the stream address
+  carries a random token.
 - AHI driver 4.3: switching the mixer off waits for a pass in progress.
 - The start-up check of the encryption falls back to another code variant
   and names the part that failed.
