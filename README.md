@@ -161,9 +161,11 @@ plays there (`LOCALUNIT=ZZ9000AX`). It needs firmware that leases 44.1 kHz
 rings (v2.9.1 or newer). While the card has no place free ("ZZ9000AX in use"), or after it
 took the lease back, BoingCast asks again every second.
 
-Thanks to Dimitris Panokostas (midwan) for the idea and for testing it on
-his A4000/060 with a ZZ9000AX: the crypto offload and "ZZ9000AX, direct"
-(streaming to a Google Cast speaker) both worked there.
+Thanks to Dimitris Panokostas (midwan) for the initial ZZ9000 implementations
+submitted in [#73](https://github.com/akustikrausch/boingcast/pull/73) and
+[#74](https://github.com/akustikrausch/boingcast/pull/74), the vbcc 0.9h report,
+and testing on his A4000/060 with a ZZ9000AX. The crypto offload and
+"ZZ9000AX, direct" (streaming to a Google Cast speaker) both worked there.
 
 ## Installation
 
